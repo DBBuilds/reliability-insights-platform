@@ -178,6 +178,66 @@ def change_failure_rate(deploys: Sequence[Deploy], incidents: Iterable[Incident]
     return round(failed_deploys(deploys, incidents) / len({d.id for d in deploys}), 4)
 
 
+@dataclass(frozen=True)
+class ServiceStats:
+    service: str | None  # None: the incidents recorded with no service
+    org_id: str | None  # None when its records are tagged with several orgs
+    deploys: int
+    failed_deploys: int
+    change_failure_rate: float | None
+    deploy_frequency: float | None  # deploys per day; None with no deploys
+    lead_time: DurationStat
+    recovery_time: DurationStat
+    incidents: int
+    open_incidents: int
+    time_to_resolve: DurationStat
+
+
+def by_service(deploys: Sequence[Deploy], incidents: Sequence[Incident], days: int) -> list[ServiceStats]:
+    """Each service with a deploy or an incident in the window, by name, then the incidents with no service.
+
+    Delivery follows the deploy: a service's failed deploys and recovery time count the incidents its
+    deploys caused, wherever those were recorded. Incident counts and time to resolve follow the service
+    an incident was recorded on. Each number is the org-level function applied to the service's records,
+    so deploys, failed deploys, incidents, and open incidents add up to the org's, and the org's deploy
+    frequency is the median of the services'.
+    """
+    own_deploys: dict[str, list[Deploy]] = {}
+    for d in deploys:
+        own_deploys.setdefault(d.service, []).append(d)
+    deployed_by = {d.id: d.service for d in deploys}
+    recorded: dict[str | None, list[Incident]] = {}
+    caused: dict[str, list[Incident]] = {}
+    for i in incidents:
+        recorded.setdefault(i.service, []).append(i)
+        if i.caused_by_deploy_id in deployed_by:
+            caused.setdefault(deployed_by[i.caused_by_deploy_id], []).append(i)
+
+    names: list[str | None] = sorted(own_deploys.keys() | {s for s in recorded if s is not None})
+    if None in recorded:
+        names.append(None)
+    out = []
+    for name in names:
+        shipped, felt, broke = own_deploys.get(name, []), recorded.get(name, []), caused.get(name, [])
+        orgs = {record.org_id for record in (*shipped, *felt)}
+        out.append(
+            ServiceStats(
+                service=name,
+                org_id=orgs.pop() if len(orgs) == 1 else None,
+                deploys=len(shipped),
+                failed_deploys=failed_deploys(shipped, broke),
+                change_failure_rate=change_failure_rate(shipped, broke),
+                deploy_frequency=deploy_frequency(shipped, days)[0],
+                lead_time=lead_time(shipped),
+                recovery_time=recovery_time(broke),
+                incidents=len(felt),
+                open_incidents=open_count(felt),
+                time_to_resolve=time_to_resolve(felt),
+            )
+        )
+    return out
+
+
 def is_off_hours(ts: datetime) -> bool:
     """Weekend, or outside 09:00 to 18:00 in the timestamp's own timezone."""
     return is_off_hours_slot(ts.weekday(), ts.hour)

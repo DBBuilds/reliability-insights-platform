@@ -80,6 +80,7 @@ Conventions for every metric:
 | Deploy frequency | Deploys per day for the median service | Services that deployed in the window | Per service, because DORA's levels describe one service; an org total grows with headcount. Services with no deploys are invisible |
 | Failed deployment recovery time | Median `resolved_at - started_at` | Resolved incidents a deploy caused | DORA's renamed "time to restore". Few samples per window; often null |
 | DORA levels | The 2024 report's levels whose range contains the value | Lead time, deploy frequency, recovery time | Survey clusters, not targets. Ranges overlap (recovery: High and Medium) and leave gaps (recovery between 1 day and 1 week) |
+| By service | The org's delivery and incident numbers per service, each from the same function as the org's | Services with a deploy or an incident in the window | Two attributions: delivery follows the deploy (failures and recovery count the incidents a service's deploys caused, wherever recorded); incident counts follow the service an incident was recorded on. Incidents with no service get their own row, so counts add up |
 | Pages | Pages fired in window | All alerts routed to the org | Dedupe re-notifications of the same alert |
 | Off-hours pages | Weekend, or outside 09:00 to 18:00 in the responder's timezone | Pages | Use the responder's timezone, not UTC. The reference uses the timestamp's own offset |
 | Pages by hour | Count per weekday and hour | Pages | Same local time as off-hours, so a night hotspot means the responder's night |

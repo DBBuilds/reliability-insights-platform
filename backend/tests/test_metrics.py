@@ -6,16 +6,17 @@ from insights.models import Deploy, Incident, Page, Severity, SliDaily, Slo, Sup
 T0 = datetime(2026, 9, 7, 10, 0, tzinfo=UTC)  # a Monday, 10:00
 
 
-def inc(i, start_min=0, detect=5, resolve=60, deploy=None):
+def inc(i, start_min=0, detect=5, resolve=60, deploy=None, service=None, org="o"):
     s = T0 + timedelta(minutes=start_min)
     return Incident(
         id=f"i{i}",
-        org_id="o",
+        org_id=org,
         severity=Severity.SEV3,
         started_at=s,
         detected_at=s + timedelta(minutes=detect) if detect is not None else None,
         resolved_at=s + timedelta(minutes=resolve) if resolve is not None else None,
         caused_by_deploy_id=deploy,
+        service=service,
     )
 
 
@@ -187,3 +188,61 @@ def test_rank_test_matches_a_hand_calculation():
 
 def test_resolve_minutes_lists_resolved_durations_only():
     assert m.resolve_minutes([inc(1, resolve=30), inc(2, resolve=None), inc(3, resolve=90)]) == [30, 90]
+
+
+def _by_name(deploys, incidents, days=7):
+    return {r.service: r for r in m.by_service(deploys, incidents, days)}
+
+
+def test_by_service_splits_delivery_by_the_deploy_and_incidents_by_where_they_were_recorded():
+    deploys = [dep(0, "api", lead_min=30), dep(1, "api", lead_min=60), dep(2, "api", lead_min=90), dep(3, "web")]
+    incidents = [
+        inc(1, service="api", deploy="d0", resolve=30),
+        inc(2, service="web", deploy="d0", resolve=60),  # the same api deploy, felt on web: one failed deploy
+        inc(3, service="web", deploy="d1", resolve=90),
+        inc(4, service="db", resolve=45),  # a service with incidents and no deploys
+        inc(5, resolve=None),  # no service recorded, still open
+    ]
+    rows = _by_name(deploys, incidents)
+    assert list(rows) == ["api", "db", "web", None]  # by name; the incidents with no service come last
+
+    api = rows["api"]
+    assert (api.deploys, api.failed_deploys, api.change_failure_rate) == (3, 2, 0.6667)
+    assert api.deploy_frequency == 0.429  # 3 deploys in 7 days
+    assert api.lead_time == m.DurationStat(3, 60, 90)
+    assert api.recovery_time == m.DurationStat(3, 60, 90)  # the three incidents api's deploys caused
+    assert (api.incidents, api.open_incidents) == (1, 0)  # only the one recorded on api
+
+    web = rows["web"]
+    assert (web.deploys, web.failed_deploys, web.change_failure_rate) == (1, 0, 0.0)
+    assert (web.incidents, web.time_to_resolve) == (2, m.DurationStat(2, None, None))  # too few for a median
+    assert web.recovery_time == m.DurationStat(0, None, None)
+
+    db = rows["db"]
+    assert (db.deploys, db.change_failure_rate, db.deploy_frequency) == (0, None, None)  # none is null, not 0
+    assert (rows[None].incidents, rows[None].open_incidents, rows[None].deploys) == (1, 1, 0)
+
+
+def test_by_service_adds_up_to_the_org_and_shares_its_definitions():
+    deploys = [dep(i, "a") for i in range(14)] + [dep(i + 20, "b") for i in range(7)] + [dep(99, "c")]
+    incidents = [inc(1, service="a", deploy="d3"), inc(2, service="b", deploy="d20"), inc(3, service="b"), inc(4)]
+    incidents += [inc(5, service="c", resolve=None, deploy="d99")]
+    rows = m.by_service(deploys, incidents, days=7)
+    assert sum(r.deploys for r in rows) == len(deploys)
+    assert sum(r.failed_deploys for r in rows) == m.failed_deploys(deploys, incidents) == 3
+    assert sum(r.incidents for r in rows) == len(incidents)
+    assert sum(r.open_incidents for r in rows) == m.open_count(incidents) == 1
+    org_frequency, services = m.deploy_frequency(deploys, days=7)
+    deployed = [r.deploy_frequency for r in rows if r.deploys]
+    assert (m.median(deployed), len(deployed)) == (org_frequency, services) == (1.0, 3)
+
+
+def test_by_service_names_the_org_only_when_every_record_agrees():
+    deploys = [dep(1, "shared"), dep(2, "mine")]
+    incidents = [inc(1, service="shared", org="another"), inc(2, service="mine")]
+    rows = _by_name(deploys, incidents)
+    assert (rows["mine"].org_id, rows["shared"].org_id) == ("o", None)
+
+
+def test_by_service_with_nothing_is_empty():
+    assert m.by_service([], [], days=7) == []

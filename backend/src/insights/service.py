@@ -8,7 +8,7 @@ from datetime import UTC, date, datetime, time, timedelta
 
 from insights import insights as rules
 from insights import metrics as m
-from insights.models import Incident, Slo
+from insights.models import Deploy, Incident, Slo
 from insights.sources.base import DataSource
 
 STALE_AFTER = timedelta(hours=26)  # daily syncs get a 2-hour grace period
@@ -70,12 +70,17 @@ class OrgReport:
     insights: list[rules.InsightItem]
     weekly: list[Week]
     incidents: list[Incident]  # newest first
+    deploys: list[Deploy]
     deploy_frequency: tuple[float | None, int]  # (deploys per day for the median service, services)
     lead_time: m.DurationStat
     recovery_time: m.DurationStat
     by_hour: dict[tuple[int, int], int]
     slos: list[tuple[Slo, m.SloResult]]
     syncs: dict[str, datetime | None]
+
+    def services(self) -> list[m.ServiceStats]:
+        """The same window broken down by service. Computed on request: most callers never ask."""
+        return m.by_service(self.deploys, self.incidents, (self.end - self.start).days)
 
 
 class InsightsService:
@@ -216,6 +221,7 @@ class InsightsService:
             insights=[i for i in found if i is not None],
             weekly=weeks,
             incidents=sorted(incidents, key=lambda i: i.started_at, reverse=True),
+            deploys=deploys,
             deploy_frequency=m.deploy_frequency(deploys, (end - start).days),
             lead_time=m.lead_time(deploys),
             recovery_time=m.recovery_time(incidents),

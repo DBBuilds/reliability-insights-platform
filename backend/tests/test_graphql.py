@@ -4,6 +4,7 @@ from fastapi.testclient import TestClient
 from graphql import get_introspection_query
 
 from insights import demo_data as demo
+from insights import metrics
 from insights.app import build_service, create_app
 from insights.service import InsightsService
 from insights.sources.fixtures import FixtureSource
@@ -143,6 +144,57 @@ def test_error_budget_insights_name_their_slo_by_id():
     flagged = {i["id"].removeprefix("error-budget:") for i in m["insights"] if i["id"].startswith("error-budget:")}
     low = {s["id"] for s in m["slos"] if s["budgetRemaining"] is not None and s["budgetRemaining"] <= 0.25}
     assert flagged == low == {"identity-auth"}
+
+
+SERVICES_QUERY = """
+query($org: ID!) {
+  orgMetrics(orgId: $org, start: "2026-07-27", end: "2026-10-26") {
+    delivery { deploys changeFailureRate deployFrequency { value sampleSize } }
+    incidents { total open }
+    services {
+      service orgId deploys failedDeploys changeFailureRate incidents openIncidents
+      deployFrequency { value sampleSize levels2024 }
+      leadTime { value sampleSize levels2024 }
+      recoveryTime { value sampleSize levels2024 }
+      timeToResolve { sampleSize medianMinutes p90Minutes }
+    }
+  }
+}
+"""
+
+
+def test_services_break_the_org_numbers_down_over_http():
+    for org in ["eng", *(t.id for t in demo.TEAMS)]:
+        body = demo_client.post("/graphql", json={"query": SERVICES_QUERY, "variables": {"org": org}}).json()
+        assert "errors" not in body
+        m = body["data"]["orgMetrics"]
+        rows, delivery = m["services"], m["delivery"]
+        teams = [t for t in demo.TEAMS if org in ("eng", t.id)]
+        assert [r["service"] for r in rows] == sorted(s for t in teams for s in t.services)
+        assert {r["service"]: r["orgId"] for r in rows} == {s: t.id for t in teams for s in t.services}
+        assert sum(r["deploys"] for r in rows) == delivery["deploys"]
+        assert round(sum(r["failedDeploys"] for r in rows) / delivery["deploys"], 4) == delivery["changeFailureRate"]
+        assert sum(r["incidents"] for r in rows) == m["incidents"]["total"]
+        assert sum(r["openIncidents"] for r in rows) == m["incidents"]["open"]
+        frequencies = [r["deployFrequency"]["value"] for r in rows]
+        org_frequency = delivery["deployFrequency"]
+        # The org's value is the median of the services', taken before rounding: equal to the last digit.
+        assert abs(metrics.median(frequencies) - org_frequency["value"]) <= 0.001
+        assert len(frequencies) == org_frequency["sampleSize"]
+        for r in rows:
+            assert r["deployFrequency"]["sampleSize"] == r["deploys"]  # a rate's sample is its deploys
+            assert r["deployFrequency"]["levels2024"]  # DORA's levels describe one service
+            assert r["leadTime"]["sampleSize"] <= r["deploys"] and r["timeToResolve"]["sampleSize"] <= r["incidents"]
+
+
+def test_services_cost_nothing_unless_selected(monkeypatch):
+    calls = []
+    real = metrics.by_service
+    monkeypatch.setattr(metrics, "by_service", lambda *a: calls.append(1) or real(*a))
+    demo_client.post("/graphql", json={"query": DETAIL_QUERY, "variables": {"org": "eng", "limit": 2}})
+    assert calls == []
+    demo_client.post("/graphql", json={"query": SERVICES_QUERY, "variables": {"org": "eng"}})
+    assert calls == [1]
 
 
 def test_each_report_is_computed_once_per_request():
