@@ -131,6 +131,11 @@ type OrgMetrics {
   """Newest first; limit 1 to 100."""
   recentIncidents(limit: Int! = 20): [IncidentItem!]
 
+  """
+  Each service with a deploy or an incident in the window, by name. Computed only when selected.
+  """
+  services: [ServiceMetrics!]
+
   """Direct child orgs over the same window. Computed only when selected."""
   children: [OrgMetrics!]
 }
@@ -152,6 +157,44 @@ type Query {
   Metrics for one org over a fixed window [start, end) of at most 366 days. Null if the org is unknown.
   """
   orgMetrics(orgId: ID!, start: Date!, end: Date!): OrgMetrics
+}
+
+"""
+One service over the window: delivery by its deploys, incidents by where they were recorded.
+"""
+type ServiceMetrics {
+  """
+  Null groups the incidents recorded with no service, so counts add up to the org's.
+  """
+  service: String
+
+  """The org its records are tagged with; null when they span several orgs."""
+  orgId: ID
+  deploys: Int
+
+  """Deploys linked to at least one incident in the window."""
+  failedDeploys: Int
+
+  """failedDeploys / deploys, 0..1; null with no deploys."""
+  changeFailureRate: Float
+
+  """
+  Deploys per day; sampleSize is the deploys. The org's deployFrequency is the median of these, taken before rounding.
+  """
+  deployFrequency: DoraMetric
+
+  """Minutes from commit to deploy, median."""
+  leadTime: DoraMetric
+
+  """
+  Minutes from start to resolve, median, for incidents this service's deploys caused.
+  """
+  recoveryTime: DoraMetric
+
+  """Incidents recorded on this service."""
+  incidents: Int
+  openIncidents: Int
+  timeToResolve: DurationStat
 }
 
 type SeverityCount {
