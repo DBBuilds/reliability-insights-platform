@@ -59,9 +59,14 @@ export function shortDate(isoDate: string): string {
   });
 }
 
-/** "1 incident", "2 incidents". */
+/** "1,256": thousands separated, so a big count reads at a glance. */
+export function number(n: number): string {
+  return n.toLocaleString("en-US");
+}
+
+/** "1 incident", "2 incidents", "1,256 pages". */
 export function count(n: number, noun: string): string {
-  return `${n} ${n === 1 ? noun : `${noun}s`}`;
+  return `${number(n)} ${n === 1 ? noun : `${noun}s`}`;
 }
 
 /** SLO objectives keep their nines: 0.999 is "99.9%", never a rounded "100%". */

@@ -1,5 +1,5 @@
 import { MockedProvider } from "@apollo/client/testing/react";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { App, orgTree } from "./App";
 import { ORGS } from "./queries";
 
@@ -29,4 +29,92 @@ test("the theme picker applies and remembers the choice", async () => {
   expect(localStorage.getItem("theme")).toBe("dark");
   fireEvent.change(picker, { target: { value: "system" } });
   expect(document.documentElement.hasAttribute("data-theme")).toBe(false);
+});
+
+describe("tabs", () => {
+  const orgs = [
+    { __typename: "Org" as const, id: "eng", name: "Engineering", parentId: null },
+    { __typename: "Org" as const, id: "search", name: "Search", parentId: "eng" },
+  ];
+  const open = (url: string) => {
+    window.history.replaceState(null, "", url);
+    return render(
+      <MockedProvider mocks={[{ request: { query: ORGS }, result: { data: { orgs } } }]}>
+        <App />
+      </MockedProvider>,
+    );
+  };
+  const tab = (name: string) => within(screen.getByRole("navigation", { name: "Views" })).getByRole("link", { name });
+  let scrollTo: ReturnType<typeof vi.spyOn>;
+  beforeEach(() => {
+    scrollTo = vi.spyOn(window, "scrollTo").mockImplementation(() => {});
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    window.history.replaceState(null, "", "/");
+  });
+
+  test("a tab click changes the URL and the page title, keeps the org and window, and starts at the top", async () => {
+    open("/?org=search&days=90");
+    await screen.findByRole("option", { name: /Search/ });
+    expect(document.title).toBe("Summary · Search · Reliability Insights");
+    const before = window.history.length;
+    fireEvent.click(tab("SLOs"));
+    expect(window.location.search).toBe("?org=search&tab=slos&days=90");
+    expect(document.title).toBe("SLOs · Search · Reliability Insights");
+    expect(tab("SLOs")).toHaveAttribute("aria-current", "page");
+    expect(scrollTo).toHaveBeenCalledExactlyOnceWith(0, 0);
+    expect(window.history.length).toBe(before + 1); // Back returns to the last tab
+  });
+
+  test("a click on the current tab adds no history entry", async () => {
+    open("/?tab=incidents");
+    await screen.findByRole("option", { name: /Search/ });
+    const before = window.history.length;
+    fireEvent.click(tab("Incidents"));
+    expect(window.history.length).toBe(before);
+    expect(scrollTo).not.toHaveBeenCalled();
+  });
+
+  test("changing the org keeps the tab; a link opened directly lands on its tab", async () => {
+    open("/?org=eng&tab=on-call");
+    await screen.findByRole("option", { name: /Search/ });
+    expect(tab("On-call")).toHaveAttribute("aria-current", "page");
+    fireEvent.change(screen.getByRole("combobox", { name: "Org" }), { target: { value: "search" } });
+    expect(window.location.search).toBe("?org=search&tab=on-call");
+    expect(scrollTo).not.toHaveBeenCalled();
+  });
+
+  test("switching tabs inside a custom range adds a history entry; editing the range does not", async () => {
+    open("/?org=eng&from=2026-09-01&to=2026-09-30");
+    await screen.findByRole("option", { name: /Search/ });
+    const before = window.history.length;
+    fireEvent.click(tab("Teams"));
+    expect(window.location.search).toBe("?org=eng&tab=teams&from=2026-09-01&to=2026-09-30");
+    expect(window.history.length).toBe(before + 1);
+    fireEvent.change(screen.getByLabelText("To"), { target: { value: "2026-09-29" } });
+    expect(window.location.search).toBe("?org=eng&tab=teams&from=2026-09-01&to=2026-09-29");
+    expect(window.history.length).toBe(before + 1);
+  });
+
+  test("Back restores the tab", async () => {
+    open("/?tab=slos");
+    await screen.findByRole("option", { name: /Search/ });
+    window.history.replaceState(null, "", "/?tab=teams");
+    fireEvent(window, new PopStateEvent("popstate"));
+    expect(tab("Teams")).toHaveAttribute("aria-current", "page");
+    expect(document.title).toBe("Teams · Engineering · Reliability Insights");
+  });
+
+  test("the filters and tabs stay when orgs fail to load", async () => {
+    window.history.replaceState(null, "", "/");
+    render(
+      <MockedProvider mocks={[{ request: { query: ORGS }, error: new Error("offline") }]}>
+        <App />
+      </MockedProvider>,
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not load orgs: offline");
+    expect(screen.getByRole("combobox", { name: "Org" })).toBeInTheDocument();
+    expect(tab("Summary")).toHaveAttribute("aria-current", "page");
+  });
 });

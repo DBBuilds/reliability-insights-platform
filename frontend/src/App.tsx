@@ -1,8 +1,9 @@
 import { useQuery } from "@apollo/client/react";
 import { useEffect, useState } from "react";
-import { Dashboard } from "./Dashboard";
+import { Bar, Dashboard } from "./Dashboard";
 import { dateRange } from "./format";
 import type { OrgsQuery } from "./gql/graphql";
+import { NavContext, TAB_NAMES } from "./nav";
 import { ORGS } from "./queries";
 import { setTheme, storedTheme, THEMES, type Theme } from "./theme";
 import { demoAsOf } from "./demo";
@@ -26,7 +27,7 @@ export function orgTree(orgs: OrgsQuery["orgs"]): { id: string; name: string; de
 
 export function App() {
   const { data, loading, error } = useQuery(ORGS);
-  // The org and window live in the URL, so any view can be bookmarked or shared; Back steps through them.
+  // The org, tab, and window live in the URL, so any view can be bookmarked or shared; Back steps through them.
   const [view, setView] = useState(() => viewFromUrl(window.location.search));
   const [theme, pickTheme] = useState(storedTheme);
   useEffect(() => {
@@ -36,9 +37,12 @@ export function App() {
   }, []);
   const go = (change: Partial<View>) => {
     const next = { ...view, ...change };
+    if (urlForView(next) === urlForView(view)) return; // already there, such as a click on the current tab
     setView(next);
+    if (next.tab !== view.tab) window.scrollTo(0, 0); // a new tab starts at its top, like a new page
     // Adjusting a custom range replaces the entry, so Back doesn't step through every keystroke.
-    const editingRange = Boolean(view.from && view.to && next.from && next.to && next.org === view.org);
+    const sameView = next.org === view.org && next.tab === view.tab;
+    const editingRange = Boolean(view.from && view.to && next.from && next.to && sameView);
     window.history[editingRange ? "replaceState" : "pushState"](
       null,
       "",
@@ -57,56 +61,71 @@ export function App() {
   const { start, end, previousStart } = current;
   const tree = orgTree(data?.orgs ?? []);
   const selected = view.org || tree[0]?.id || "";
+  const names = new Map(tree.map((o) => [o.id, o.name]));
+  // Each view gets its own title, so browser history, bookmarks, and screen readers can tell views apart.
+  const title = [TAB_NAMES[view.tab], names.get(selected), "Reliability Insights"].filter(Boolean).join(" · ");
+  useEffect(() => {
+    document.title = title;
+  }, [title]);
 
+  const filters = (
+    <>
+      <label>
+        Org{" "}
+        <select value={selected} onChange={(e) => go({ org: e.target.value })} disabled={loading}>
+          {tree.map((o) => (
+            <option key={o.id} value={o.id}>
+              {"   ".repeat(o.depth)}
+              {o.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      <WindowPicker view={view} window={current} latest={latestDay(today)} months={months} onChange={go} />
+      <span className="muted">{dateRange(start, lastDayOf(current))}, UTC</span>
+    </>
+  );
   return (
-    <main>
-      <header>
-        <h1>Reliability Insights</h1>
-        <label>
-          Org{" "}
-          <select value={selected} onChange={(e) => go({ org: e.target.value })} disabled={loading}>
-            {tree.map((o) => (
-              <option key={o.id} value={o.id}>
-                {"   ".repeat(o.depth)}
-                {o.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        <WindowPicker view={view} window={current} latest={latestDay(today)} months={months} onChange={go} />
-        <span className="muted">{dateRange(start, lastDayOf(current))}, UTC</span>
-        <div className="aside">
-          {demoAsOf && <strong>Demo with synthetic data</strong>}
-          <label>
-            Theme{" "}
-            <select
-              value={theme}
-              onChange={(e) => {
-                const next = e.target.value as Theme;
-                setTheme(next);
-                pickTheme(next);
-              }}
-            >
-              {THEMES.map((t) => (
-                <option key={t} value={t}>
-                  {t[0]?.toUpperCase() + t.slice(1)}
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
-      </header>
-      {error && <p role="alert">Could not load orgs: {error.message}</p>}
-      {selected && (
-        <Dashboard
-          orgId={selected}
-          start={start}
-          end={end}
-          previousStart={previousStart}
-          names={new Map(tree.map((o) => [o.id, o.name]))}
-          onSelectOrg={(org) => go({ org })}
-        />
-      )}
-    </main>
+    <NavContext value={{ view, go }}>
+      <main>
+        <header>
+          <h1>Reliability Insights</h1>
+          <div className="aside">
+            {demoAsOf && <strong>Demo with synthetic data</strong>}
+            <label>
+              Theme{" "}
+              <select
+                value={theme}
+                onChange={(e) => {
+                  const next = e.target.value as Theme;
+                  setTheme(next);
+                  pickTheme(next);
+                }}
+              >
+                {THEMES.map((t) => (
+                  <option key={t} value={t}>
+                    {t[0]?.toUpperCase() + t.slice(1)}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+        </header>
+        {selected ? (
+          <Dashboard
+            orgId={selected}
+            start={start}
+            end={end}
+            previousStart={previousStart}
+            names={names}
+            tab={view.tab}
+            filters={filters}
+          />
+        ) : (
+          <Bar filters={filters} tab={view.tab} />
+        )}
+        {error && <p role="alert">Could not load orgs: {error.message}</p>}
+      </main>
+    </NavContext>
   );
 }

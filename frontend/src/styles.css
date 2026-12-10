@@ -16,8 +16,7 @@
   --heat-2: light-dark(#6da7ec, #256abf);
   --heat-3: light-dark(#2a78d6, #5598e7);
   --heat-4: light-dark(#184f95, #9ec5f4);
-  /* Status colors are reserved for state and always sit beside a text label. */
-  --good: #0ca30c;
+  /* Status colors mark only what needs action and always sit beside a text label. A healthy state is neutral. */
   --warning: #fab219;
   --serious: #ec835a;
   --critical: #d03b3b;
@@ -37,20 +36,36 @@
   --text-2xl: 24px;
   --radius-sm: 4px;
   --radius: 8px;
+  --z-sticky: 10; /* the filter and tab bar, above page content */
 }
 :root[data-theme="light"] { color-scheme: light; }
 :root[data-theme="dark"] { color-scheme: dark; }
 
 body { margin: 0; background: var(--bg); color: var(--fg); font: var(--text-md)/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
 main { max-width: 1100px; margin: 0 auto; padding: var(--space-16); }
-header { display: flex; flex-wrap: wrap; gap: var(--space-8) var(--space-16); align-items: center; }
-.aside { display: flex; flex-wrap: wrap; gap: var(--space-8) var(--space-16); align-items: center; margin-left: auto; }
+header, .filters, .aside { display: flex; flex-wrap: wrap; gap: var(--space-8) var(--space-16); align-items: center; }
+header { justify-content: space-between; }
 h1 { font-size: var(--text-xl); margin: 0 var(--space-8) 0 0; }
 h2 { font-size: var(--text-lg); margin: 0; }
 h3 { font-size: var(--text-md); margin: var(--space-12) 0 var(--space-4); }
-button, select { font: inherit; color: inherit; }
+button, select, input { font: inherit; color: inherit; }
+a { color: inherit; }
+a:focus-visible, summary:focus-visible { outline: 2px solid var(--series-1); outline-offset: 2px; }
 .muted { color: var(--muted); }
 .refreshing { opacity: 0.6; }
+
+/* The filters and tabs. Opaque, so content scrolls under it cleanly. Sticky only where there is room:
+   on a phone or a narrow window, where the filters wrap, it would cover a fifth of the screen.
+   The page reads --bar-height (set in Dashboard.tsx) so focus and in-page scrolling stop below the bar. */
+.topbar { background: var(--bg); border-bottom: 1px solid var(--border); padding-top: var(--space-8); margin: var(--space-8) 0 var(--space-12); }
+@media (min-width: 900px) and (min-height: 600px) {
+  .topbar { position: sticky; top: 0; z-index: var(--z-sticky); }
+  html { scroll-padding-top: calc(var(--bar-height, 0px) + var(--space-8)); }
+}
+.tabs { display: flex; flex-wrap: wrap; gap: 0 var(--space-16); margin-top: var(--space-4); }
+.tabs a { padding: var(--space-8) 0 var(--space-4); border-bottom: 2px solid transparent; color: var(--muted); text-decoration: none; }
+.tabs a:hover { color: var(--fg); }
+.tabs a[aria-current] { color: var(--fg); border-bottom-color: currentColor; }
 
 .section { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: var(--space-12) var(--space-16); margin: var(--space-12) 0; }
 .section > p { margin: var(--space-4) 0 0; }
@@ -58,9 +73,8 @@ details > summary { cursor: pointer; color: var(--muted); margin-top: var(--spac
 details[open] > summary { margin-bottom: var(--space-8); }
 .charts { display: grid; gap: var(--space-16); grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
 
-.badge { display: inline-flex; align-items: center; gap: var(--space-4); white-space: nowrap; }
+.badge { display: inline-flex; align-items: center; gap: var(--space-4); white-space: nowrap; font-weight: 400; }
 .badge::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--tone, var(--muted)); }
-.tone-good { --tone: var(--good); }
 .tone-warning { --tone: var(--warning); }
 .tone-serious { --tone: var(--serious); }
 .tone-critical { --tone: var(--critical); }
@@ -68,13 +82,20 @@ details[open] > summary { margin-bottom: var(--space-8); }
 
 .insights { list-style: none; padding: 0; margin: var(--space-4) 0 0; }
 .insights li { padding: var(--space-4) 0; }
-.syncs { display: flex; flex-wrap: wrap; gap: var(--space-4) var(--space-16); margin: var(--space-8) 0 0; padding: 0; list-style: none; }
+.insights a { white-space: nowrap; }
+@media (max-width: 719px) { .insights .detail { display: block; } } /* title on its own line when rows wrap */
+.stale { display: flex; flex-wrap: wrap; gap: var(--space-4) var(--space-16); margin: var(--space-4) 0 0; }
 
+/* Four columns from tablet width, so the reliability and delivery tiles share their left edges. */
 .tiles { display: grid; gap: var(--space-12); grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); margin-top: var(--space-8); }
+@media (min-width: 720px) { .tiles { grid-template-columns: repeat(4, 1fr); } }
 .tile { display: flex; flex-direction: column; gap: var(--space-2); }
 .tile .value { font-size: var(--text-2xl); font-weight: 600; }
-.delta-arrow.better { color: var(--good); }
-.delta-arrow.worse { color: var(--critical); }
+/* A tile that is one link: the label is underlined like any link, and the whole tile responds. */
+.link-tile { text-decoration: none; border-radius: var(--radius-sm); padding: var(--space-8); margin: calc(-1 * var(--space-8)); }
+.link-tile .label { text-decoration: underline; }
+.link-tile:hover { background: var(--heat-0); }
+.tiles + details { margin-top: var(--space-12); }
 
 figure { margin: 0; }
 figcaption { font-weight: 600; margin-bottom: var(--space-4); }
@@ -96,9 +117,9 @@ th { font-weight: 600; }
 .bar { height: 6px; border-radius: 0 var(--radius-sm) var(--radius-sm) 0; background: var(--series-1); min-width: 2px; }
 .meter { height: 8px; border-radius: var(--radius-sm); background: var(--heat-0); overflow: hidden; }
 .meter > div { height: 100%; background: var(--tone, var(--series-1)); }
-.link { background: none; border: 0; padding: 0; text-decoration: underline; cursor: pointer; }
 
 .heading { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-4); }
+.heading > .badge { margin-left: var(--space-8); }
 .heading > p { margin: 0; }
 .info > summary { list-style: none; margin: 0; display: inline-flex; align-items: center; justify-content: center; min-width: 24px; min-height: 24px; }
 .info > summary::-webkit-details-marker { display: none; }

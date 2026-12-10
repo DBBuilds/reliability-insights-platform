@@ -1,7 +1,8 @@
 import { fireEvent, render, screen } from "@testing-library/react";
+import type { View } from "./url";
 import { WindowPicker } from "./WindowPicker";
 
-const preset = { org: "eng", days: 30, from: "", to: "" };
+const preset: View = { org: "eng", tab: "summary", days: 30, from: "", to: "" };
 const window = { start: "2026-09-26", end: "2026-10-26", previousStart: "2026-08-27" };
 
 test("presets change the window, and custom starts from the window on screen", () => {

@@ -1,4 +1,4 @@
-// One realistic org report for UI tests: 4 complete weeks, a stale source, an open incident.
+// One realistic org report for UI tests: 4 complete weeks, a stale source, an open incident, an SLO low on budget.
 // No __typename fields: the Apollo cache doesn't need them here, and the generated types don't declare them.
 import type { OrgMetricsQuery } from "./gql/graphql";
 
@@ -23,6 +23,7 @@ export const metrics: NonNullable<OrgMetricsQuery["orgMetrics"]> = {
   insights: [
     { id: "stale-data", level: "CRITICAL", title: "Some data is stale", detail: null },
     { id: "noisy-alert", level: "WARNING", title: "'IndexLag' paged 75 times", detail: "Tune it." },
+    { id: "error-budget:identity-auth", level: "WARNING", title: "Error budget for auth is nearly spent", detail: null },
   ],
   delivery: {
     deploys: 217,
