@@ -134,6 +134,17 @@ def test_trends_dora_slos_and_children_over_http():
     assert [s["id"] for s in m["slos"]] == sorted(f"{t.id}-{t.services[0]}" for t in demo.TEAMS)
 
 
+def test_error_budget_insights_name_their_slo_by_id():
+    # The UI reads an SLO as at risk when an insight "error-budget:<SLO id>" exists, so the id is a contract,
+    # and the insight must appear for exactly the SLOs with a quarter of their budget or less.
+    query = """{ orgMetrics(orgId: "eng", start: "2026-07-27", end: "2026-10-26") {
+        insights { id } slos { id budgetRemaining } } }"""
+    m = demo_client.post("/graphql", json={"query": query}).json()["data"]["orgMetrics"]
+    flagged = {i["id"].removeprefix("error-budget:") for i in m["insights"] if i["id"].startswith("error-budget:")}
+    low = {s["id"] for s in m["slos"] if s["budgetRemaining"] is not None and s["budgetRemaining"] <= 0.25}
+    assert flagged == low == {"identity-auth"}
+
+
 def test_each_report_is_computed_once_per_request():
     calls = []
 

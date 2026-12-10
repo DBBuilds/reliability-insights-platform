@@ -1,4 +1,16 @@
-import { change, dateRange, dateTime, doraLevels, minutes, objective, percent, perDay, shortDate } from "./format";
+import {
+  change,
+  count,
+  dateRange,
+  dateTime,
+  doraLevels,
+  minutes,
+  number,
+  objective,
+  percent,
+  perDay,
+  shortDate,
+} from "./format";
 
 test("minutes formats and says when there is too little data", () => {
   expect(minutes(null)).toBe("Not enough data");
@@ -47,4 +59,11 @@ test("dates read in UTC", () => {
 test("dateRange shows the year once, or twice when the range crosses years", () => {
   expect(dateRange("2026-09-26", "2026-10-25")).toBe("Sep 26 to Oct 25, 2026");
   expect(dateRange("2025-10-26", "2026-10-25")).toBe("Oct 26, 2025 to Oct 25, 2026");
+});
+
+test("counts separate thousands and agree in number", () => {
+  expect(number(1256)).toBe("1,256");
+  expect(count(1256, "page")).toBe("1,256 pages");
+  expect(count(1, "page")).toBe("1 page");
+  expect(count(0, "page")).toBe("0 pages");
 });

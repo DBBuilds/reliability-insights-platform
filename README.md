@@ -10,13 +10,14 @@ time; the page is static. **[A 5-minute tour](docs/tour.md)** shows what to clic
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/dashboard-dark.png">
-  <img src="docs/images/dashboard-light.png" width="800" alt="The dashboard for Engineering over the last 90 days: a freshness row with a stale support source, two insights, DORA tiles with 2024 levels, and weekly reliability charts.">
+  <img src="docs/images/dashboard-light.png" width="800" alt="The Summary tab for Engineering over the last 90 days: a verdict of three things that need attention, led by a stale support source, then reliability tiles for SLOs, incidents, and on-call pages, and DORA tiles with 2024 levels.">
 </picture>
 
 ## What to look for in the demo
 
 Pick **Engineering** and **Last 90 days**, then open each team from the
-Teams table, or follow the [tour](docs/tour.md).
+Teams tab, or follow the [tour](docs/tour.md). The Summary tab is a one-screen
+scorecard; each tile and insight links to the tab with its detail.
 
 | Team | Story | Where it shows |
 |---|---|---|
