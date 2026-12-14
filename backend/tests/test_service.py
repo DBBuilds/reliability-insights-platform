@@ -2,6 +2,7 @@ from datetime import UTC, date, datetime
 
 import pytest
 
+from insights import metrics as m
 from insights.models import Org
 from insights.service import STREAMS, InsightsService
 from insights.sources.fixtures import FixtureSource
@@ -51,6 +52,26 @@ def test_parent_rolls_up_children_without_double_counting(service):
     assert parent.incidents_total == sum(k.incidents_total for k in kids) == 22
     assert parent.deploys_total == 230
     assert parent.stale_streams == ["support"]  # inherited from the stale child
+
+
+def test_services_add_up_to_the_org_and_roll_up_to_the_parent(service):
+    window = date(2026, 8, 3), date(2026, 10, 12)
+    for org in ("payments", "search", "eng"):
+        r = service.report(org, *window)
+        services = r.services()
+        assert sum(s.deploys for s in services) == r.deploys_total
+        assert sum(s.incidents for s in services) == r.incidents_total
+        assert sum(s.open_incidents for s in services) == r.incidents_open
+        assert round(sum(s.failed_deploys for s in services) / r.deploys_total, 4) == r.change_failure_rate
+        deployed = [s.deploy_frequency for s in services if s.deploys]
+        assert abs(m.median(deployed) - r.deploy_frequency[0]) <= 0.001 and len(deployed) == r.deploy_frequency[1]
+    parent, kids = service.report("eng", *window), [service.report(o, *window) for o in ("payments", "search")]
+    names = [s.service for s in parent.services()]
+    assert set(names) == {s.service for k in kids for s in k.services()}
+    assert names[:-1] == sorted(names[:-1]) and names[-1] is None  # by name; incidents with no service last
+    by_name = {s.service: s for s in parent.services()}
+    assert by_name["payments-api"].org_id == "payments"  # a service keeps its team
+    assert by_name[None].org_id is None  # the unattributed incidents come from both teams
 
 
 def test_parent_is_stale_when_a_child_never_synced_a_stream():

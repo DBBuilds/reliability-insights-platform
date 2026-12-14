@@ -228,6 +228,50 @@ class DeliveryMetrics:
     )
 
 
+@strawberry.type(
+    description="One service over the window: delivery by its deploys, incidents by where they were recorded."
+)
+class ServiceMetrics:
+    service: str | None = strawberry.field(
+        description="Null groups the incidents recorded with no service, so counts add up to the org's."
+    )
+    org_id: strawberry.ID | None = strawberry.field(
+        description="The org its records are tagged with; null when they span several orgs."
+    )
+    deploys: int | None
+    failed_deploys: int | None = strawberry.field(description="Deploys linked to at least one incident in the window.")
+    change_failure_rate: float | None = strawberry.field(
+        description="failedDeploys / deploys, 0..1; null with no deploys."
+    )
+    deploy_frequency: DoraMetric | None = strawberry.field(
+        description="Deploys per day; sampleSize is the deploys. "
+        "The org's deployFrequency is the median of these, taken before rounding."
+    )
+    lead_time: DoraMetric | None = strawberry.field(description="Minutes from commit to deploy, median.")
+    recovery_time: DoraMetric | None = strawberry.field(
+        description="Minutes from start to resolve, median, for incidents this service's deploys caused."
+    )
+    incidents: int | None = strawberry.field(description="Incidents recorded on this service.")
+    open_incidents: int | None
+    time_to_resolve: DurationStat | None
+
+    @staticmethod
+    def of(s: m.ServiceStats) -> ServiceMetrics:
+        return ServiceMetrics(
+            service=s.service,
+            org_id=None if s.org_id is None else strawberry.ID(s.org_id),
+            deploys=s.deploys,
+            failed_deploys=s.failed_deploys,
+            change_failure_rate=s.change_failure_rate,
+            deploy_frequency=DoraMetric.of(s.deploy_frequency, s.deploys, "deploy_frequency"),
+            lead_time=DoraMetric.of(s.lead_time.median_minutes, s.lead_time.sample_size, "lead_time"),
+            recovery_time=DoraMetric.of(s.recovery_time.median_minutes, s.recovery_time.sample_size, "recovery_time"),
+            incidents=s.incidents,
+            open_incidents=s.open_incidents,
+            time_to_resolve=DurationStat.of(s.time_to_resolve),
+        )
+
+
 @strawberry.type
 class AlertCount:
     alert_name: str
@@ -281,6 +325,12 @@ class OrgMetrics:
         if not 1 <= limit <= 100:
             raise UserInputError("limit must be between 1 and 100")
         return [IncidentItem.of(i) for i in self.report.incidents[:limit]]
+
+    @strawberry.field(
+        description="Each service with a deploy or an incident in the window, by name. Computed only when selected."
+    )
+    def services(self) -> list[ServiceMetrics] | None:
+        return [ServiceMetrics.of(s) for s in self.report.services()]
 
     @strawberry.field(description="Direct child orgs over the same window. Computed only when selected.")
     def children(self, info: Info) -> list[OrgMetrics] | None:
