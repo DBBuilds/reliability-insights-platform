@@ -13,6 +13,7 @@ import {
   OnCall,
   Reliability,
   Scorecard,
+  Services,
   Slos,
   Support,
   Teams,
@@ -93,6 +94,11 @@ const VIEWS: Record<Tab, (p: ViewProps) => ReactNode> = {
   slos: ({ m }) => (
     <Guard title="SLOs" data={m}>
       <Slos m={m} />
+    </Guard>
+  ),
+  services: ({ m, names }) => (
+    <Guard title="Services" data={m}>
+      <Services m={m} names={names} />
     </Guard>
   ),
   teams: ({ m, names }) => (

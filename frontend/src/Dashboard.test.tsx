@@ -25,6 +25,7 @@ test.each<[Tab, string[]]>([
   ["incidents", ["Incident trends", "Incidents"]],
   ["on-call", ["On-call"]],
   ["slos", ["SLOs"]],
+  ["services", ["Services"]],
   ["teams", ["Teams"]],
 ])("the %s tab shows its sections under the freshness line", async (tab, names) => {
   renderWith({ orgMetrics: metrics, previous }, tab);
@@ -39,7 +40,7 @@ test.each<[Tab, string[]]>([
 });
 
 test("every tab is covered by the test above", () => {
-  expect([...TABS]).toEqual(["summary", "incidents", "on-call", "slos", "teams"]);
+  expect([...TABS]).toEqual(["summary", "incidents", "on-call", "slos", "services", "teams"]);
 });
 
 test("tabs are links, and the current one is marked", async () => {
@@ -47,8 +48,8 @@ test("tabs are links, and the current one is marked", async () => {
   await screen.findByRole("status");
   const tabs = within(screen.getByRole("navigation", { name: "Views" })).getAllByRole("link");
   // No counts on the tabs: each tab leads with its own total, and a number shows once per screen.
-  expect(tabs.map((t) => t.textContent)).toEqual(["Summary", "Incidents", "On-call", "SLOs", "Teams"]);
-  const hrefs = ["/", "/?tab=incidents", "/?tab=on-call", "/?tab=slos", "/?tab=teams"];
+  expect(tabs.map((t) => t.textContent)).toEqual(["Summary", "Incidents", "On-call", "SLOs", "Services", "Teams"]);
+  const hrefs = ["/", "/?tab=incidents", "/?tab=on-call", "/?tab=slos", "/?tab=services", "/?tab=teams"];
   expect(tabs.map((t) => t.getAttribute("href"))).toEqual(hrefs);
   expect(tabs.filter((t) => t.getAttribute("aria-current")).map((t) => t.textContent)).toEqual(["Incidents"]);
 });

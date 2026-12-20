@@ -1,6 +1,7 @@
 // Small SVG charts, no library. Marks follow the dataviz spec: 2px lines, columns at most
 // 24px with a rounded data end, hairline axes, values reachable without hover (table view).
 import { type KeyboardEvent, type PointerEvent, type ReactNode, useState } from "react";
+import { Link, useView } from "./nav";
 
 const W = 400; // viewBox width; 1:1 on a phone, scales up on wider cards
 const PAD = { top: 10, right: 44, bottom: 20, left: 44 };
@@ -267,6 +268,80 @@ export function Table({ head, rows }: { head: string[]; rows: ReactNode[][] }) {
                   </th>
                 ) : (
                   <td key={c}>{cell}</td>
+                ),
+              )}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+/** A column of a sortable table. `key` names it in the URL: `?sort=key`, or `-key` for high to low. */
+export type Column<T> = {
+  key: string;
+  label: string;
+  cell: (row: T) => ReactNode;
+  value: (row: T) => number | string | null | undefined; // what the column sorts by
+  highFirst?: boolean; // its first sort is high to low: counts and times, where the big ones matter
+};
+
+const sortKey = (sort: string) => sort.replace(/^-/, "");
+
+/** The rows in the order `sort` asks for. A row with no value goes last either way, so "not enough data"
+never leads; ties keep the order they came in. A sort that names no column leaves the rows as given. */
+export function sortRows<T>(rows: readonly T[], columns: Column<T>[], sort: string): T[] {
+  const column = columns.find((c) => c.key === sortKey(sort));
+  if (!column) return [...rows];
+  const direction = sort.startsWith("-") ? -1 : 1;
+  return [...rows].sort((a, b) => {
+    const [x, y] = [column.value(a), column.value(b)];
+    if (x == null || y == null) return Number(x == null) - Number(y == null);
+    return direction * (typeof x === "string" ? x.localeCompare(String(y)) : x - Number(y));
+  });
+}
+
+/** A table sorted by the view's `sort`, or by `fallback` when that names no column here. Each header is a
+link to its sort, so a sorted table has a URL like any view. The first column heads each row. */
+export function SortTable<T>(props: {
+  columns: Column<T>[];
+  rows: readonly T[];
+  fallback: string;
+  id: (row: T) => string;
+}) {
+  const { sort } = useView();
+  const active = props.columns.some((c) => c.key === sortKey(sort)) ? sort : props.fallback;
+  const down = active.startsWith("-");
+  return (
+    <div className="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            {props.columns.map((c) => {
+              const sorted = c.key === sortKey(active);
+              const next = (sorted ? !down : c.highFirst) ? `-${c.key}` : c.key; // the sorted column reverses
+              return (
+                <th key={c.key} scope="col" aria-sort={sorted ? (down ? "descending" : "ascending") : undefined}>
+                  <Link to={{ sort: next }}>
+                    {c.label}
+                    {sorted && <span aria-hidden="true">{down ? "\u00a0↓" : "\u00a0↑"}</span>}
+                  </Link>
+                </th>
+              );
+            })}
+          </tr>
+        </thead>
+        <tbody>
+          {sortRows(props.rows, props.columns, active).map((row) => (
+            <tr key={props.id(row)}>
+              {props.columns.map((c, i) =>
+                i === 0 ? (
+                  <th key={c.key} scope="row">
+                    {c.cell(row)}
+                  </th>
+                ) : (
+                  <td key={c.key}>{c.cell(row)}</td>
                 ),
               )}
             </tr>

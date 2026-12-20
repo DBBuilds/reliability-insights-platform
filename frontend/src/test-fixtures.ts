@@ -1,4 +1,5 @@
-// One realistic org report for UI tests: 4 complete weeks, a stale source, an open incident, an SLO low on budget.
+// One realistic org report for UI tests: 4 complete weeks, a stale source, an open incident, an SLO low on budget,
+// and services that add up to the org's incidents, two of them recorded with no service.
 // No __typename fields: the Apollo cache doesn't need them here, and the generated types don't declare them.
 import type { OrgMetricsQuery } from "./gql/graphql";
 
@@ -12,6 +13,25 @@ const stat = (medianMinutes: number | null, p90Minutes: number | null = null) =>
 const dora = (value: number | null, levels2024: ("ELITE" | "HIGH" | "MEDIUM" | "LOW")[] | null) => ({
   value,
   levels2024,
+});
+
+const service = (
+  name: string | null,
+  orgId: string | null,
+  [deploys, failedDeploys, perDay, leadTime, recoveryTime]: [number, number, ...(number | null)[]],
+  [incidents, openIncidents, resolve]: [number, number, number | null],
+) => ({
+  service: name,
+  orgId,
+  deploys,
+  failedDeploys,
+  changeFailureRate: deploys ? failedDeploys / deploys : null,
+  deployFrequency: { value: perDay ?? null },
+  leadTime: { value: leadTime ?? null },
+  recoveryTime: { value: recoveryTime ?? null },
+  incidents,
+  openIncidents,
+  timeToResolve: stat(resolve),
 });
 
 export const metrics: NonNullable<OrgMetricsQuery["orgMetrics"]> = {
@@ -109,6 +129,14 @@ export const metrics: NonNullable<OrgMetricsQuery["orgMetrics"]> = {
     },
   ],
   support: { requests: 117, resolutionRate: 0.89, firstResponse: stat(25) },
+  services: [
+    service("auth", "identity", [9, 1, 0.3, 5153, null], [2, 0, null]),
+    service("cart", "checkout", [19, 3, 0.633, 603, 59], [4, 0, 52.5]),
+    service("edge-proxy", "platform", [12, 0, 0.4, 2919, null], [1, 1, null]),
+    service("payments-api", "payments", [6, 1, 0.2, 1207.5, null], [1, 0, null]),
+    service("search-api", "search", [22, 0, 0.733, 1670.5, null], [4, 0, 189]),
+    service(null, null, [0, 0, null, null, null], [2, 0, null]),
+  ],
   children: [
     {
       orgId: "payments",

@@ -8,6 +8,7 @@ import {
   OnCall,
   Reliability,
   Scorecard,
+  Services,
   Slos,
   sloState,
   Support,
@@ -263,18 +264,123 @@ test("SLOs agree with the error-budget insight, and lead with the one closest to
   loadFailure(<Slos m={without("slos")} />);
 });
 
-test("teams compare children, each a real link to that team's summary; an org with none says so", () => {
-  const names = new Map([
-    ["payments", "Payments"],
-    ["search", "Search"],
-  ]);
+const names = new Map([
+  ["payments", "Payments"],
+  ["search", "Search"],
+]);
+const rowHeads = () => screen.getAllByRole("rowheader").map((h) => h.textContent);
+const cells = (rowHead: string) =>
+  within(screen.getByRole("rowheader", { name: rowHead }).closest("tr") as HTMLElement)
+    .getAllByRole("cell")
+    .map((c) => c.textContent);
+
+test("teams compare children, most incidents first, each a real link to that team's summary", () => {
   window.history.replaceState(null, "", "/?org=eng&tab=teams&days=90");
-  render(<Teams m={metrics} names={names} />);
+  const { unmount } = render(<Teams m={metrics} names={names} />);
   expect(screen.getByText("2 teams. Most incidents: Search.")).toBeInTheDocument();
+  expect(rowHeads()).toEqual(["Search", "Payments"]);
+  expect(screen.getByRole("columnheader", { name: "Incidents" })).toHaveAttribute("aria-sort", "descending");
   expect(screen.getByRole("link", { name: "Search" })).toHaveAttribute("href", "/?org=search&days=90"); // window kept
+  expect(cells("Search")).toEqual(["5", "0", "1.4 h", "49", "4%", "120", "75%", "support"]);
+  expect(screen.getByRole("columnheader", { name: "Open incidents" })).toBeInTheDocument();
+  unmount();
+  window.history.replaceState(null, "", "/?org=eng&tab=teams&sort=off-hours&days=90");
+  render(<Teams m={metrics} names={names} />);
+  expect(rowHeads()).toEqual(["Payments", "Search"]); // 30% of pages off-hours, then 75%
   window.history.replaceState(null, "", "/");
-  render(<Teams m={{ ...metrics, children: [] }} names={names} />);
+});
+
+test("an org with no teams says so, and one with no incidents doesn't name a busiest team", () => {
+  const { unmount } = render(<Teams m={{ ...metrics, children: [] }} names={names} />);
   expect(screen.getByText("No teams under this org.")).toBeInTheDocument();
+  unmount();
+  const quiet = metrics.children!.map((k) => ({ ...k, incidents: { ...k.incidents!, total: 0 } }));
+  render(<Teams m={{ ...metrics, children: quiet }} names={names} />);
+  expect(screen.getByText("2 teams. No incidents.")).toBeInTheDocument();
+});
+
+test("services break the org's numbers down, most incidents first, each with its team and SLO state", () => {
+  window.history.replaceState(null, "", "/?org=eng&tab=services&days=90");
+  render(<Services m={metrics} names={names} />);
+  // The takeaway names what needs a look, so nobody has to scan 15 rows for the one open incident.
+  expect(screen.getByText("5 services. Open incident: edge-proxy. SLO at risk: auth.")).toBeInTheDocument();
+  expect(rowHeads()).toEqual(["cart", "search-api", "auth", "No service recorded", "edge-proxy", "payments-api"]);
+  expect(screen.getByRole("columnheader", { name: "Incidents" })).toHaveAttribute("aria-sort", "descending");
+  // Team, SLO, incidents, open, median to resolve, deploy frequency, lead time, change failure rate, recovery.
+  const cart = ["checkout", "No SLO", "4", "0", "53 min", "4.4 per week", "10.1 h", "16% (3 of 19)", "59 min"];
+  expect(cells("cart")).toEqual(cart);
+  // The SLO state is the one the SLOs tab and the summary tile show: auth is flagged by its error-budget insight.
+  expect(cells("auth").slice(0, 2)).toEqual(["identity", "At risk"]);
+  expect(cells("payments-api").slice(0, 2)).toEqual(["Payments", "Healthy"]);
+  expect(screen.getByRole("link", { name: "Search" })).toHaveAttribute("href", "/?org=search&days=90");
+  // Incidents recorded with no service keep their own row, so the rows add up to the org's 14.
+  expect(cells("No service recorded")).toEqual([
+    "Several",
+    "No SLO",
+    "2",
+    "0",
+    "Not enough data",
+    "No deploys",
+    "Not enough data",
+    "No deploys",
+    "Not enough data",
+  ]);
+  const total = rowHeads().reduce((sum, head) => sum + Number(cells(head as string)[2]), 0);
+  expect(total).toBe(metrics.incidents!.total);
+  window.history.replaceState(null, "", "/");
+});
+
+test("a team's own services need no team column; no services and a failed load each say so", () => {
+  const own = metrics.services!.filter((s) => s.service === "search-api");
+  const { unmount } = render(<Services m={{ ...metrics, orgId: "search", services: own }} names={names} />);
+  expect(screen.getByText("1 service. No open incidents, and no SLO breached or at risk.")).toBeInTheDocument();
+  expect(screen.queryByRole("columnheader", { name: "Team" })).toBeNull();
+  expect(cells("search-api")).toHaveLength(8);
+  unmount();
+  render(<Services m={{ ...metrics, services: [] }} names={names} />);
+  expect(screen.getByText("No deploys or incidents in this window.")).toBeInTheDocument();
+  loadFailure(<Services m={without("services")} names={names} />);
+});
+
+test("the services takeaway names every open incident and breached SLO, with or without a service", () => {
+  const services = metrics.services!.map((s) => (s.service === "cart" || !s.service ? { ...s, openIncidents: 1 } : s));
+  const slos = metrics.slos!.map((s) => (s.service === "payments-api" ? { ...s, status: "EXHAUSTED" as const } : s));
+  render(<Services m={{ ...metrics, services, slos }} names={names} />);
+  const takeaway =
+    "5 services. Open incidents: cart, edge-proxy, no service recorded. SLO breached: payments-api. SLO at risk: auth.";
+  expect(screen.getByText(takeaway)).toBeInTheDocument();
+});
+
+test("the delivery section says in view where its tiles lead", () => {
+  render(<Delivery m={metrics} previous={previous} />);
+  expect(screen.getByText("Select a tile to open Services sorted by its number, worst first.")).toBeInTheDocument();
+});
+
+test("each delivery tile links to the services behind its number, worst first", () => {
+  window.history.replaceState(null, "", "/?org=eng&days=90");
+  const { unmount } = render(<Delivery m={metrics} previous={previous} />);
+  const hrefs = ["Deploys per service", "Lead time", "Change failure rate", "Failed deploy recovery"].map(
+    (name) => screen.getByRole("link", { name }).getAttribute("href") as string,
+  );
+  expect(hrefs).toEqual([
+    "/?org=eng&tab=services&sort=deploy-frequency&days=90",
+    "/?org=eng&tab=services&sort=-lead-time&days=90",
+    "/?org=eng&tab=services&sort=-change-failure-rate&days=90",
+    "/?org=eng&tab=services&sort=-recovery&days=90",
+  ]);
+  const labels = ["Deploy frequency", "Lead time", "Change failure rate", "Failed deploy recovery"];
+  unmount();
+  // Each link's sort names a real column, and puts the service a leader would ask about first.
+  const first = ["payments-api", "auth", "payments-api", "cart"];
+  hrefs.forEach((href, i) => {
+    window.history.replaceState(null, "", href);
+    const view = render(<Services m={metrics} names={names} />);
+    const sorted = screen.getAllByRole("columnheader").filter((h) => h.hasAttribute("aria-sort"));
+    expect(sorted.map((h) => h.textContent?.replace(/\s[↑↓]$/, ""))).toEqual([labels[i]]);
+    expect(rowHeads()[0]).toBe(first[i]);
+    view.unmount();
+  });
+  window.history.replaceState(null, "", "/");
 });
 
 test("counts of one read naturally", () => {
