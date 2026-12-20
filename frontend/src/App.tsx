@@ -7,7 +7,7 @@ import { NavContext, TAB_NAMES } from "./nav";
 import { ORGS } from "./queries";
 import { setTheme, storedTheme, THEMES, type Theme } from "./theme";
 import { demoAsOf } from "./demo";
-import { urlForView, type View, viewFromUrl } from "./url";
+import { changeView, urlForView, type View, viewFromUrl } from "./url";
 import { WindowPicker } from "./WindowPicker";
 import { customRange, demoMonths, isDemoRange, lastDayOf, lastDays, latestDay } from "./window";
 
@@ -27,7 +27,8 @@ export function orgTree(orgs: OrgsQuery["orgs"]): { id: string; name: string; de
 
 export function App() {
   const { data, loading, error } = useQuery(ORGS);
-  // The org, tab, and window live in the URL, so any view can be bookmarked or shared; Back steps through them.
+  // The org, tab, table sort, and window live in the URL, so any view can be bookmarked or shared. Back steps
+  // through them.
   const [view, setView] = useState(() => viewFromUrl(window.location.search));
   const [theme, pickTheme] = useState(storedTheme);
   useEffect(() => {
@@ -36,18 +37,16 @@ export function App() {
     return () => window.removeEventListener("popstate", onBack);
   }, []);
   const go = (change: Partial<View>) => {
-    const next = { ...view, ...change };
+    const next = changeView(view, change);
     if (urlForView(next) === urlForView(view)) return; // already there, such as a click on the current tab
     setView(next);
     if (next.tab !== view.tab) window.scrollTo(0, 0); // a new tab starts at its top, like a new page
-    // Adjusting a custom range replaces the entry, so Back doesn't step through every keystroke.
+    // Adjusting a custom range or re-sorting a table replaces the entry, so Back leaves the view instead of
+    // stepping through every keystroke or sort.
     const sameView = next.org === view.org && next.tab === view.tab;
-    const editingRange = Boolean(view.from && view.to && next.from && next.to && sameView);
-    window.history[editingRange ? "replaceState" : "pushState"](
-      null,
-      "",
-      `${window.location.pathname}${urlForView(next)}`,
-    );
+    const editingRange = Boolean(view.from && view.to && next.from && next.to);
+    const refining = sameView && (editingRange || next.sort !== view.sort);
+    window.history[refining ? "replaceState" : "pushState"](null, "", `${window.location.pathname}${urlForView(next)}`);
   };
   // A valid custom range wins over the preset. The static demo can answer only the whole-month ranges it
   // exported, so any other range in a link falls back to the preset there.

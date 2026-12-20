@@ -211,7 +211,7 @@ the field, and the whole query fails.
 | API | Real HTTP through FastAPI: shapes, nulls, errors that don't null siblings | `test_graphql.py` |
 | Contract | Drift, non-null budget, breaking changes | `test_schema_contract.py`, `check_breaking.py` |
 | Demo data | The generator reproduces the committed file; each story beat shows through the service | `test_demo_data.py`, `test_export_demo.py` |
-| UI | Each section's render, empty, and failed state; each tab, its count, and its URL; charts by keyboard and as tables; axe | `frontend/src/*.test.ts(x)` |
+| UI | Each section's render, empty, and failed state; each tab and its URL; table sorting and its URL; charts by keyboard and as tables; axe | `frontend/src/*.test.ts(x)` |
 | Reality | The query you changed, against the running API and real sources, across several orgs | Manual before every PR (`make api`) |
 
 Two rules that matter more than coverage:
@@ -267,7 +267,8 @@ Two rules that matter more than coverage:
 7. Probe the running system with several real inputs before merging; defects that
    depend on the input never show with one.
 8. Leader-facing screens: a one-screen summary that leads with what needs attention,
-   then headline numbers that link to their detail; one takeaway per section,
+   then headline numbers that link to their detail, down to the services behind
+   them; one takeaway per section,
    secondary detail collapsed; red and amber only for what needs action, never color
    alone; one rule for a state (an SLO at risk) wherever it shows; no repeated
    numbers; plain short copy.

@@ -19,8 +19,8 @@ computed every number at build time from 24 months of seeded records.
   section carries the same marker next to its numbers. Red and amber mark only what
   needs action; a healthy state gets no color.
 - **Reliability** has three tiles (SLOs healthy, incidents, on-call pages). Each
-  tile is one link to its tab, and every view has its own URL: the org, tab, and
-  window are in the address bar, so Back, bookmarks, and open-in-new-tab work.
+  tile is one link to its tab, and every view has its own URL: the org, tab, table
+  sort, and window are in the address bar, so Back, bookmarks, and open-in-new-tab work.
 - **Delivery (DORA)**: recovery reads "2024 DORA: High or Medium". The report gives
   both the same range, and its levels are survey clusters, not grades, so they are
   named, not colored. Open any ⓘ for the definition and data source.
@@ -31,6 +31,10 @@ computed every number at build time from 24 months of seeded records.
 
 - "Change failure rate more than doubled". The insight needs at least 20 deploys in
   each period and 5 failed deploys: a move from 0 to 4 failures never becomes a headline.
+- Select the **Change failure rate** tile. The [Services tab](https://dbbuilds.github.io/reliability-insights-platform/?org=checkout&tab=services&sort=-change-failure-rate&days=90)
+  opens sorted by it, worst first, so a headline number can be traced to its cause.
+  All three services sit at 12% or 13%, each with its counts ("9 of 75"): the
+  release hurt the whole team, not one service. Any column sorts.
 - Open the [Incidents tab](https://dbbuilds.github.io/reliability-insights-platform/?org=checkout&tab=incidents&days=90):
   median time to resolve jumps the week of Sep 7, when the release's incidents took
   longer to fix. Focus the chart and use the arrow keys; every chart also has a table

@@ -2,7 +2,7 @@
 // A section whose data is null failed to load and says so instead of showing zeros.
 // Red and amber mark only what needs action; a healthy state gets a neutral dot.
 import { Component, type ReactNode, useId } from "react";
-import { Chart, DataTable, Heatmap, Sparkline, Table } from "./charts";
+import { Chart, type Column, DataTable, Heatmap, SortTable, Sparkline } from "./charts";
 import { change, count, dateTime, doraLevels, minutes, number, objective, perDay, percent, shortDate } from "./format";
 import type { OrgMetricsQuery } from "./gql/graphql";
 import { Link, TAB_NAMES } from "./nav";
@@ -291,8 +291,10 @@ export function Scorecard({ m }: { m: Metrics }) {
   );
 }
 
+/** A delivery stat. Its label links to the services behind the number, sorted so the worst is first. */
 function Tile(props: {
   label: string;
+  sort: string;
   value: string;
   levels?: readonly string[] | null;
   delta: ReturnType<typeof change>;
@@ -301,9 +303,11 @@ function Tile(props: {
 }) {
   const level = doraLevels(props.levels);
   return (
-    <div className="tile">
+    <div className="tile link-tile">
       <div className="heading">
-        <span className="muted">{props.label}</span>
+        <Link to={{ tab: "services", sort: props.sort }} className="label stretch">
+          {props.label}
+        </Link>
         <Info label={props.label.toLowerCase()}>{props.about}</Info>
       </div>
       <span className="value">{props.value}</span>
@@ -335,9 +339,11 @@ export function Delivery({ m, previous }: { m: Metrics; previous: Previous }) {
         </Info>
         {staleMark(m, "deploys", "incidents")}
       </div>
+      <p className="muted">Select a tile to open Services sorted by its number, worst first.</p>
       <div className="tiles">
         <Tile
           label="Deploys per service"
+          sort="deploy-frequency"
           about="Deploys per day for the median service, among services that deployed in the window. Per service, because DORA levels describe one service. Source: deploy records."
           value={perDay(d.deployFrequency?.value)}
           levels={d.deployFrequency?.levels2024}
@@ -346,6 +352,7 @@ export function Delivery({ m, previous }: { m: Metrics; previous: Previous }) {
         />
         <Tile
           label="Lead time"
+          sort="-lead-time"
           about="Median time from commit to production deploy, for deploys with a commit time. Source: deploy records."
           value={minutes(d.leadTime?.value)}
           levels={d.leadTime?.levels2024}
@@ -354,13 +361,15 @@ export function Delivery({ m, previous }: { m: Metrics; previous: Previous }) {
         />
         <Tile
           label="Change failure rate"
+          sort="-change-failure-rate"
           about="Share of deploys linked to at least one incident; a deploy that caused two counts once, and incidents no deploy caused don't count. Source: deploy and incident records."
           value={percent(d.changeFailureRate)}
           delta={change(d.changeFailureRate, p?.changeFailureRate, true)}
           trend={complete.map((w) => w.changeFailureRate)}
         />
         <Tile
-          label="Recovery from a failed deploy"
+          label="Failed deploy recovery"
+          sort="-recovery"
           about="Median time from impact start to resolution, for incidents a deploy caused (DORA: failed deployment recovery time). Source: incident records."
           value={minutes(d.recoveryTime?.value)}
           levels={d.recoveryTime?.levels2024}
@@ -570,44 +579,149 @@ export function Slos({ m }: { m: Metrics }) {
   );
 }
 
+/** A table cell's text, muted when the value is missing, so the real numbers stand out. */
+const cell = (value: number | null | undefined, format: (v: number | null | undefined) => string) =>
+  value == null ? <span className="muted">{format(value)}</span> : format(value);
+const or = (missing: string) => (v: number | null | undefined) => (v == null ? missing : number(v));
+
+/** A column of numbers. Its first sort is high to low, where a count or a time most needs a look. */
+function numbers<T>(
+  key: string,
+  label: string,
+  value: (row: T) => number | null | undefined,
+  format = or("No data"),
+): Column<T> {
+  return { key, label, value, highFirst: true, cell: (row) => cell(value(row), format) };
+}
+
+type Service = NonNullable<Metrics["services"]>[number];
+
+/** The org's delivery and incident numbers, one row per service, so a headline number can be traced to its cause. */
+export function Services({ m, names }: { m: Metrics; names: Map<string, string> }) {
+  const services = m.services;
+  if (!services) return failed("Services");
+  const mark = staleMark(m, "deploys", "incidents", "slis");
+  if (services.length === 0) {
+    return <Section title="Services" mark={mark} takeaway="No deploys or incidents in this window." />;
+  }
+  // The most urgent state among the service's SLOs, as its place in SLO_STATES; null with no SLO.
+  const slo = (s: Service) => {
+    const states = (m.slos ?? []).filter((o) => s.service != null && o.service === s.service);
+    return states.length ? Math.min(...states.map((o) => SLO_STATES.indexOf(sloState(o, m.insights)))) : null;
+  };
+  const team = (s: Service) => (s.orgId ? (names.get(s.orgId) ?? s.orgId) : null);
+  const columns: Column<Service>[] = [
+    {
+      key: "service",
+      label: "Service",
+      value: (s) => s.service,
+      cell: (s) => s.service ?? <span className="muted">No service recorded</span>,
+    },
+    {
+      key: "team",
+      label: "Team",
+      value: team,
+      cell: (s) =>
+        s.orgId ? <Link to={{ org: s.orgId, tab: "summary" }}>{team(s)}</Link> : <span className="muted">Several</span>,
+    },
+    {
+      key: "slo",
+      label: "SLO",
+      value: slo,
+      cell: (s) => {
+        const state = SLO_STATES[slo(s) ?? -1];
+        return state ? <Badge value={state} label={SLO_LABELS[state]} /> : <span className="muted">No SLO</span>;
+      },
+    },
+    numbers("incidents", "Incidents", (s) => s.incidents),
+    numbers("open", "Open incidents", (s) => s.openIncidents),
+    numbers("time-to-resolve", "Median to resolve", (s) => s.timeToResolve?.medianMinutes, minutes),
+    { ...numbers("deploy-frequency", "Deploy frequency", (s) => s.deployFrequency?.value, perDay), highFirst: false },
+    numbers("lead-time", "Lead time", (s) => s.leadTime?.value, minutes),
+    {
+      ...numbers<Service>("change-failure-rate", "Change failure rate", (s) => s.changeFailureRate),
+      // With the counts behind it: 1 failure in 6 deploys and 10 in 60 are the same rate, not the same evidence.
+      cell: (s) =>
+        cell(s.changeFailureRate, (v) =>
+          v == null ? "No deploys" : `${percent(v)} (${s.failedDeploys} of ${s.deploys})`,
+        ),
+    },
+    numbers("recovery", "Failed deploy recovery", (s) => s.recoveryTime?.value, minutes),
+  ];
+  // The takeaway names what needs a look, most urgent first, so nobody scans every row for it.
+  const listed = (rows: Service[]) => rows.map((s) => s.service ?? "no service recorded").join(", ");
+  const open = services.filter((s) => s.openIncidents);
+  const inState = (state: SloState) => services.filter((s) => SLO_STATES[slo(s) ?? -1] === state);
+  const [breached, atRisk] = [inState("BREACHED"), inState("AT_RISK")];
+  const flags = [
+    open.length > 0 && `Open ${open.length === 1 ? "incident" : "incidents"}: ${listed(open)}.`,
+    breached.length > 0 && `SLO breached: ${listed(breached)}.`,
+    atRisk.length > 0 && `SLO at risk: ${listed(atRisk)}.`,
+  ].filter(Boolean);
+  const takeaway = flags.length ? flags.join(" ") : "No open incidents, and no SLO breached or at risk.";
+  return (
+    <Section
+      open
+      title="Services"
+      mark={mark}
+      info="Delivery follows the deploy: a service's failed deploys and recovery count the incidents its deploys caused, wherever they were recorded. Incidents and median to resolve count the incidents recorded on the service; those recorded with no service keep their own row, so the rows add up to the org's totals. Under 3 samples shows as not enough data. SLO: the most urgent state among the service's SLOs. Source: deploy and incident records."
+      takeaway={`${count(services.filter((s) => s.service != null).length, "service")}. ${takeaway}`}
+    >
+      <SortTable
+        // A team's own services all belong to it, so the team column shows only where it tells them apart.
+        columns={columns.filter((c) => c.key !== "team" || services.some((s) => s.orgId !== m.orgId))}
+        rows={services}
+        fallback="-incidents"
+        id={(s) => s.service ?? ""}
+      />
+    </Section>
+  );
+}
+
+type Team = NonNullable<Metrics["children"]>[number];
+
 export function Teams({ m, names }: { m: Metrics; names: Map<string, string> }) {
   const kids = m.children;
   if (!kids) return failed("Teams");
   if (kids.length === 0) return <Section title="Teams" takeaway="No teams under this org." />;
-  const busiest = [...kids].sort((a, b) => (b.incidents?.total ?? 0) - (a.incidents?.total ?? 0))[0];
+  const name = (k: Team) => names.get(k.orgId) ?? k.orgId;
+  const busiest = [...kids].sort((a, b) => (b.incidents?.total ?? 0) - (a.incidents?.total ?? 0))[0] as Team;
+  const most = busiest.incidents?.total ? `Most incidents: ${name(busiest)}.` : "No incidents.";
+  const columns: Column<Team>[] = [
+    {
+      key: "team",
+      label: "Team",
+      value: name,
+      cell: (k) => <Link to={{ org: k.orgId, tab: "summary" }}>{name(k)}</Link>,
+    },
+    numbers("incidents", "Incidents", (k) => k.incidents?.total, or("Could not load")),
+    numbers("open", "Open incidents", (k) => k.incidents?.open, or("")),
+    numbers("time-to-resolve", "Median to resolve", (k) => k.incidents?.timeToResolve?.medianMinutes, minutes),
+    numbers("deploys", "Deploys", (k) => k.delivery?.deploys, or("Could not load")),
+    numbers("change-failure-rate", "Change failure rate", (k) => k.delivery?.changeFailureRate, percent),
+    numbers("pages", "Pages", (k) => k.onCall?.pages, or("Could not load")),
+    numbers(
+      "off-hours",
+      "Off-hours",
+      (k) => (k.onCall?.pages ? k.onCall.offHoursPages / k.onCall.pages : null),
+      (v) => (v == null ? "" : percent(v)),
+    ),
+    {
+      key: "stale",
+      label: "Stale data",
+      value: (k) => k.staleSources.length,
+      cell: (k) => k.staleSources.join(", ") || "None",
+      highFirst: true,
+    },
+  ];
   return (
     <Section
       open
       title="Teams"
-      takeaway={`${count(kids.length, "team")}. Most incidents: ${names.get(busiest?.orgId ?? "") ?? busiest?.orgId}.`}
+      takeaway={`${count(kids.length, "team")}. ${most}`}
     >
       <p className="muted">Select a team to open its summary.</p>
-      <Table
-        head={[
-          "Team",
-          "Incidents",
-          "Open",
-          "Median to resolve",
-          "Deploys",
-          "Change failure rate",
-          "Pages",
-          "Off-hours",
-          "Stale data",
-        ]}
-        rows={kids.map((k) => [
-          <Link key={k.orgId} to={{ org: k.orgId, tab: "summary" }}>
-            {names.get(k.orgId) ?? k.orgId}
-          </Link>,
-          k.incidents?.total ?? "Could not load",
-          k.incidents?.open ?? "",
-          minutes(k.incidents?.timeToResolve?.medianMinutes),
-          k.delivery?.deploys ?? "Could not load",
-          percent(k.delivery?.changeFailureRate),
-          k.onCall?.pages ?? "Could not load",
-          k.onCall?.pages ? percent(k.onCall.offHoursPages / k.onCall.pages) : "",
-          k.staleSources.join(", ") || "None",
-        ])}
-      />
+      <SortTable columns={columns} rows={kids} fallback="-incidents" id={(k) => k.orgId} />
     </Section>
   );
 }

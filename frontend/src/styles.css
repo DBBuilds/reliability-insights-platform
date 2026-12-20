@@ -95,6 +95,11 @@ details[open] > summary { margin-bottom: var(--space-8); }
 .link-tile { text-decoration: none; border-radius: var(--radius-sm); padding: var(--space-8); margin: calc(-1 * var(--space-8)); }
 .link-tile .label { text-decoration: underline; }
 .link-tile:hover { background: var(--heat-0); }
+/* A tile with a control of its own (the definition toggle) can't sit inside a link. Its label is the link,
+   stretched over the tile; the toggle comes later in the markup, so it stays on top and clickable. */
+.tile { position: relative; }
+.stretch::after { content: ""; position: absolute; inset: 0; }
+.tile .info { position: relative; }
 .tiles + details { margin-top: var(--space-12); }
 
 figure { margin: 0; }
@@ -107,10 +112,14 @@ svg:focus-visible { outline: 2px solid var(--series-1); outline-offset: 2px; }
 .key.box { height: 10px; border: 0; }
 .readout { min-height: 1.5em; font-size: var(--text-sm); }
 
+/* A wide table scrolls sideways inside its card. Rows stay one line tall (a long column heading may wrap),
+   and the first column stays in view, so a number far to the right still sits beside its name. */
 .table-wrap { overflow-x: auto; }
-table { border-collapse: collapse; font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
-th, td { text-align: left; padding: var(--space-4) var(--space-12) var(--space-4) 0; border-bottom: 1px solid var(--border); }
+table { border-spacing: 0; font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
+th, td { text-align: left; vertical-align: bottom; padding: var(--space-4) var(--space-12) var(--space-4) 0; border-bottom: 1px solid var(--border); }
+tbody th, td { white-space: nowrap; }
 th { font-weight: 600; }
+th:first-child { position: sticky; left: 0; background: var(--surface); }
 
 .incidents { list-style: none; padding: 0; margin: 0; }
 .incidents li { border-bottom: 1px solid var(--border); padding: var(--space-4) 0; }

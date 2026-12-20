@@ -117,6 +117,27 @@ export const ORG_METRICS = graphql(`
           medianMinutes
         }
       }
+      services {
+        service
+        orgId
+        deploys
+        failedDeploys
+        changeFailureRate
+        deployFrequency {
+          value
+        }
+        leadTime {
+          value
+        }
+        recoveryTime {
+          value
+        }
+        incidents
+        openIncidents
+        timeToResolve {
+          medianMinutes
+        }
+      }
       children {
         orgId
         staleSources

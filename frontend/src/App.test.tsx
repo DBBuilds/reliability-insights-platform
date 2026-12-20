@@ -1,7 +1,8 @@
 import { MockedProvider } from "@apollo/client/testing/react";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { App, orgTree } from "./App";
-import { ORGS } from "./queries";
+import { ORG_METRICS, ORGS } from "./queries";
+import { metrics, previous } from "./test-fixtures";
 
 test("orgTree puts children under their parent, and treats an unknown parent as a root", () => {
   const orgs = [
@@ -94,6 +95,30 @@ describe("tabs", () => {
     expect(window.history.length).toBe(before + 1);
     fireEvent.change(screen.getByLabelText("To"), { target: { value: "2026-09-29" } });
     expect(window.location.search).toBe("?org=eng&tab=teams&from=2026-09-01&to=2026-09-29");
+    expect(window.history.length).toBe(before + 1);
+  });
+
+  test("sorting a table changes the URL in place; another tab drops the sort", async () => {
+    window.history.replaceState(null, "", "/?org=eng&tab=services");
+    const report = {
+      request: { query: ORG_METRICS, variables: () => true }, // any window: it follows today's date
+      result: { data: { orgMetrics: metrics, previous } },
+    };
+    render(
+      <MockedProvider mocks={[{ request: { query: ORGS }, result: { data: { orgs } } }, report]}>
+        <App />
+      </MockedProvider>,
+    );
+    const leadTime = await screen.findByRole("columnheader", { name: "Lead time" });
+    const before = window.history.length;
+    fireEvent.click(within(leadTime).getByRole("link"));
+    expect(window.location.search).toBe("?org=eng&tab=services&sort=-lead-time");
+    expect(screen.getByRole("columnheader", { name: "Lead time" })).toHaveAttribute("aria-sort", "descending");
+    expect(screen.getAllByRole("rowheader")[0]).toHaveTextContent("auth");
+    expect(window.history.length).toBe(before); // Back leaves the table instead of stepping through its sorts
+    expect(scrollTo).not.toHaveBeenCalled();
+    fireEvent.click(tab("Teams"));
+    expect(window.location.search).toBe("?org=eng&tab=teams");
     expect(window.history.length).toBe(before + 1);
   });
 
